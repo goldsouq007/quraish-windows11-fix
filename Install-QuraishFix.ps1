@@ -4,7 +4,7 @@
   No game files are included in this repository.
 #>
 param(
-  [string]$DiscFolder = "",
+  [string]$DiscFolder = "",   # disc folder, .iso, .zip, or installed game folder
   [string]$GameDir    = "C:\Games\Quraish"
 )
 $ErrorActionPreference = 'Stop'
@@ -12,45 +12,100 @@ $Here = Split-Path -Parent $MyInvocation.MyCommand.Path
 
 function Step($t) { Write-Host "`n== $t" -ForegroundColor Cyan }
 
-# ---------- 0. Find the disc files ----------
-if (-not $DiscFolder) {
-  $candidates = @(
-    (Join-Path $Here '..'),
-    "$env:USERPROFILE\Downloads\Quraish_Win_EN-AR_Disc-Image\Quraish",
-    "$env:USERPROFILE\Downloads\Quraish"
-  )
-  foreach ($c in $candidates) { if (Test-Path (Join-Path $c 'Quraish.msi')) { $DiscFolder = (Resolve-Path $c).Path; break } }
-  if (-not $DiscFolder) {
-    # Also look in folders next to this kit (e.g. kit extracted beside the disc files)
-    $found = Get-ChildItem (Join-Path $Here '..') -Filter 'Quraish.msi' -Recurse -Depth 3 -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($found) { $DiscFolder = $found.DirectoryName }
+# ---------- 0. Find the game: disc folder, .iso, .zip, or an installed copy ----------
+$searchRoots = @((Resolve-Path (Join-Path $Here '..')).Path, "$env:USERPROFILE\Downloads", "$env:USERPROFILE\Desktop") |
+  Where-Object { $_ -and (Test-Path $_) } | Select-Object -Unique
+
+function Find-File($roots, $filter, $depth = 4) {
+  foreach ($r in $roots) {
+    $f = Get-ChildItem $r -Filter $filter -Recurse -Depth $depth -ErrorAction SilentlyContinue |
+         Where-Object { $_.FullName -notlike "$GameDir*" -and $_.FullName -notlike "$Here*" -and $_.Name -notlike '*fix*' } |
+         Select-Object -First 1
+    if ($f) { return $f }
   }
 }
-if (-not $DiscFolder -or -not (Test-Path (Join-Path $DiscFolder 'Quraish.msi'))) {
-  throw "Could not find Quraish.msi. Run again with -DiscFolder 'path\to\the\disc\files'."
+
+$Source = $DiscFolder
+if (-not $Source) {
+  $msi = Find-File $searchRoots 'Quraish.msi'
+  if ($msi) { $Source = $msi.DirectoryName }
 }
-Write-Host "Disc files: $DiscFolder"
-$Unpacked = "$GameDir`_unpacked"
+if (-not $Source) {
+  $iso = Find-File $searchRoots '*uraish*.iso'
+  if ($iso) { $Source = $iso.FullName }
+}
+if (-not $Source) {
+  $zip = Find-File $searchRoots '*uraish*.zip' 2
+  if ($zip) { $Source = $zip.FullName }
+}
+if (-not $Source) {
+  $exe = Find-File (@($searchRoots) + @("${env:ProgramFiles(x86)}\AfkarMedia", "$env:ProgramFiles\AfkarMedia", 'C:\Games')) 'Quraish.exe'
+  if ($exe) { $Source = $exe.DirectoryName }
+}
+if (-not $Source -and (Test-Path (Join-Path $GameDir 'Quraish.exe')) -and (Test-Path (Join-Path $GameDir 'Database'))) {
+  $Source = $GameDir   # already installed here: just (re)apply the fixes
+}
+if (-not $Source) {
+  throw @"
+Could not find Quraish. This kit needs ONE of these:
+  - the disc files (a folder containing Quraish.msi, Quraish.cab, Quraish1.cab)
+  - the disc as an .iso file, or a .zip of the disc
+  - an already-installed Quraish folder (containing Quraish.exe and a Database folder)
+Put it in Downloads, or run:  .\Install-QuraishFix.ps1 -DiscFolder "C:\path\to\it"
+"@
+}
+
+# Unwrap .zip / .iso into a folder
+if ($Source -like '*.zip') {
+  Step "Unzipping $Source"
+  $ex = Join-Path $env:TEMP 'Quraish_disc'
+  if (Test-Path $ex) { Remove-Item $ex -Recurse -Force }
+  Expand-Archive $Source $ex
+  $inner = Get-ChildItem $ex -Recurse -Include 'Quraish.msi','*.iso','Quraish.exe' | Select-Object -First 1
+  if (-not $inner) { throw "The zip $Source does not contain Quraish.msi, an .iso or Quraish.exe." }
+  $Source = if ($inner.Extension -eq '.iso') { $inner.FullName } else { $inner.DirectoryName }
+}
+if ($Source -like '*.iso') {
+  Step "Mounting $Source"
+  $img = Mount-DiskImage -ImagePath $Source -PassThru
+  $drive = ($img | Get-Volume).DriveLetter + ':\'
+  $msi = Get-ChildItem $drive -Filter 'Quraish.msi' -Recurse -Depth 2 | Select-Object -First 1
+  if (-not $msi) { throw "The image $Source does not contain Quraish.msi." }
+  $Source = $msi.DirectoryName
+}
+Write-Host "Using: $Source"
 
 # ---------- 1. Install the game files ----------
-Step "1/6 Installing the old InstallShield engine"
-Start-Process msiexec -ArgumentList "/i `"$DiscFolder\ISScript10.Msi`" /qb /norestart" -Wait
-
-Step "2/6 Unpacking the game (skips the 2005 DirectX installer)"
-if (Test-Path $Unpacked) { Remove-Item $Unpacked -Recurse -Force }
-Start-Process msiexec -ArgumentList "/a `"$DiscFolder\Quraish.msi`" /qb TARGETDIR=`"$Unpacked`"" -Wait
-$src = Join-Path $Unpacked 'program files\AfkarMedia\Quraish'
-if (-not (Test-Path "$src\Quraish.exe")) { throw "Unpacking failed: $src\Quraish.exe not found." }
 New-Item -ItemType Directory -Force $GameDir | Out-Null
-robocopy $src $GameDir /E /NFL /NDL /NJH /NJS | Out-Null
+if (Test-Path (Join-Path $Source 'Quraish.msi')) {
+  $Unpacked = "$GameDir`_unpacked"
+  Step "1/6 Installing the old InstallShield engine"
+  if (Test-Path "$Source\ISScript10.Msi") { Start-Process msiexec -ArgumentList "/i `"$Source\ISScript10.Msi`" /qb /norestart" -Wait }
+
+  Step "2/6 Unpacking the game (skips the 2005 DirectX installer)"
+  if (Test-Path $Unpacked) { Remove-Item $Unpacked -Recurse -Force }
+  Start-Process msiexec -ArgumentList "/a `"$Source\Quraish.msi`" /qb TARGETDIR=`"$Unpacked`"" -Wait
+  $src = Join-Path $Unpacked 'program files\AfkarMedia\Quraish'
+  if (-not (Test-Path "$src\Quraish.exe")) { throw "Unpacking failed: $src\Quraish.exe not found." }
+  robocopy $src $GameDir /E /NFL /NDL /NJH /NJS | Out-Null
+  $dllRoot = $Unpacked
+} else {
+  Step "1-2/6 Copying the installed game from $Source"
+  if (-not (Test-Path (Join-Path $Source 'Database'))) { throw "$Source has Quraish.exe but no Database folder - copy the whole game folder." }
+  if ((Resolve-Path $Source).Path -ne (Resolve-Path $GameDir).Path) { robocopy $Source $GameDir /E /NFL /NDL /NJH /NJS | Out-Null }
+  $dllRoot = $Source
+}
 foreach ($dll in 'msvcr71.dll','msvcp71.dll','mfc71.dll','mfc71u.dll','msvcp60.dll','msvcirt.dll') {
-  $f = Get-ChildItem $Unpacked -Recurse -Filter $dll -ErrorAction SilentlyContinue | Select-Object -First 1
-  if ($f) { Copy-Item $f.FullName $GameDir -Force }
+  if (-not (Test-Path (Join-Path $GameDir $dll))) {
+    $f = Get-ChildItem $dllRoot -Recurse -Filter $dll -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($f) { Copy-Item $f.FullName $GameDir -Force } else { Write-Warning "$dll not found - if the game won't start, install the 'Visual C++ 2003 runtime'." }
+  }
 }
 
 # ---------- 2. Patch Quraish.exe ----------
 Step "3/6 Patching Quraish.exe (3 crash fixes)"
-& (Join-Path $Here 'tools\Patch-QuraishExe.ps1') -Exe (Join-Path $GameDir 'Quraish.exe')
+try { & (Join-Path $Here 'tools\Patch-QuraishExe.ps1') -Exe (Join-Path $GameDir 'Quraish.exe') }
+catch { Write-Warning "$($_.Exception.Message) The other fixes will still be applied." }
 
 # ---------- 3. dgVoodoo2 graphics converter ----------
 Step "4/6 Downloading dgVoodoo2 2.87.6 (graphics converter, from its official GitHub)"
@@ -87,4 +142,4 @@ foreach ($l in @(@{Name='English';Lang='eng'}, @{Name='Arabic';Lang='arb'})) {
 Copy-Item (Join-Path $Here 'tools\Crash report.bat') $GameDir -Force
 
 Write-Host "`nDone. Start the game with 'Play Quraish (English)' on your desktop." -ForegroundColor Green
-Write-Host "You can delete $Unpacked once the game works."
+if ($Unpacked) { Write-Host "You can delete $Unpacked once the game works." }

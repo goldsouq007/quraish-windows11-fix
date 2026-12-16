@@ -3,14 +3,19 @@
 Makes **Quraish**, the 2005 real-time strategy game by Afkar Media, install and play on modern Windows.
 Tested on Windows 11 with an AMD Radeon RX 9070 XT and a Ryzen 7 9800X3D.
 
-**No game files are included.** You need your own copy of the Quraish disc files.
+**No game files are included.** You need your own copy of Quraish, in any of these forms:
+- the disc files (a folder with `Quraish.msi`, `Quraish.cab`, `Quraish1.cab`)
+- the disc as an `.iso` file, or a `.zip` of the disc
+- an already-installed Quraish folder (with `Quraish.exe` and a `Database` folder)
+
+The installer looks in the folder next to the kit, your Downloads and your Desktop.
 
 ## Install
 
-1. Put this folder anywhere, for example next to your Quraish disc files.
+1. Extract this kit anywhere, for example next to your Quraish files.
 2. Double-click **`Install.bat`** and click **Yes** when Windows asks for administrator rights.
-   - If it can't find the disc files, open PowerShell and run
-     `.\Install-QuraishFix.ps1 -DiscFolder "C:\path\to\Quraish"`
+   - If it can't find the game, open PowerShell in the kit folder and run
+     `.\Install-QuraishFix.ps1 -DiscFolder "C:\path\to\Quraish"` (a folder, `.iso` or `.zip`)
 3. Play with **Play Quraish (English)** on your desktop.
 
 The game installs to `C:\Games\Quraish`. The installer needs internet once to download dgVoodoo2.
