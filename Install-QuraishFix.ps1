@@ -13,7 +13,10 @@ $Here = Split-Path -Parent $MyInvocation.MyCommand.Path
 function Step($t) { Write-Host "`n== $t" -ForegroundColor Cyan }
 
 # ---------- 0. Find the game: disc folder, .iso, .zip, or an installed copy ----------
-$searchRoots = @((Resolve-Path (Join-Path $Here '..')).Path, "$env:USERPROFILE\Downloads", "$env:USERPROFILE\Desktop") |
+# Real Downloads/Desktop/Documents locations (they may be moved, e.g. to OneDrive)
+$downloads = try { (New-Object -ComObject Shell.Application).NameSpace('shell:Downloads').Self.Path } catch { "$env:USERPROFILE\Downloads" }
+$searchRoots = @((Resolve-Path (Join-Path $Here '..')).Path, $downloads, "$env:USERPROFILE\Downloads",
+                 [Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('MyDocuments')) |
   Where-Object { $_ -and (Test-Path $_) } | Select-Object -Unique
 
 function Find-File($roots, $filter, $depth = 4) {
@@ -27,7 +30,7 @@ function Find-File($roots, $filter, $depth = 4) {
 
 $Source = $DiscFolder
 if (-not $Source) {
-  $msi = Find-File $searchRoots 'Quraish.msi'
+  $msi = Find-File $searchRoots 'Quraish.msi' 6
   if ($msi) { $Source = $msi.DirectoryName }
 }
 if (-not $Source) {
@@ -51,6 +54,7 @@ Could not find Quraish. This kit needs ONE of these:
   - the disc files (a folder containing Quraish.msi, Quraish.cab, Quraish1.cab)
   - the disc as an .iso file, or a .zip of the disc
   - an already-installed Quraish folder (containing Quraish.exe and a Database folder)
+Searched: $($searchRoots -join ', ')
 Put it in Downloads, or run:  .\Install-QuraishFix.ps1 -DiscFolder "C:\path\to\it"
 "@
 }
