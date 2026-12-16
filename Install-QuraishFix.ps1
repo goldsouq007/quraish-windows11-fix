@@ -20,6 +20,11 @@ if (-not $DiscFolder) {
     "$env:USERPROFILE\Downloads\Quraish"
   )
   foreach ($c in $candidates) { if (Test-Path (Join-Path $c 'Quraish.msi')) { $DiscFolder = (Resolve-Path $c).Path; break } }
+  if (-not $DiscFolder) {
+    # Also look in folders next to this kit (e.g. kit extracted beside the disc files)
+    $found = Get-ChildItem (Join-Path $Here '..') -Filter 'Quraish.msi' -Recurse -Depth 3 -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($found) { $DiscFolder = $found.DirectoryName }
+  }
 }
 if (-not $DiscFolder -or -not (Test-Path (Join-Path $DiscFolder 'Quraish.msi'))) {
   throw "Could not find Quraish.msi. Run again with -DiscFolder 'path\to\the\disc\files'."
