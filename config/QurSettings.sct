@@ -1,0 +1,6 @@
+// Quraish Settings
+// Graphics Options
+Width = 1024;
+Height = 768;
+Depth = 32;
+FullScreen = true;

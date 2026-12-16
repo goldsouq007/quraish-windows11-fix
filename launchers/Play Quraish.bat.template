@@ -1,0 +1,6 @@
+@echo off
+rem Quraish launcher. The game only starts with these arguments.
+rem /affinity 1 runs it on one CPU core (fixes timing crashes on modern CPUs).
+cd /d "{GAMEDIR}"
+reg add "HKCU\Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers" /v "{GAMEDIR}\Quraish.exe" /t REG_SZ /d "~ HIGHDPIAWARE" /f >nul 2>&1
+start "" /affinity 1 Quraish.exe {LANG} ABDWESRODHAS
